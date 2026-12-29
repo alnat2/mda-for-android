@@ -71,6 +71,10 @@ app/src/main/java/com/mda/app/
     └── util/          # Formatters
 ```
 
-## Примечание по подписи релизов
+## Release-подпись и GitHub Releases
 
-Текущий `release` build type временно использует `debug.keystore` без R8/ProGuard. Для постоянных обновлений с GitHub Releases стоит добавить отдельный приватный keystore, `MDA_RELEASE_*` секреты и `validateReleaseSigning` по аналогии с `paab-for-android`.
+Подробная инструкция по созданию приватного keystore, настройке GitHub Secrets (`MDA_RELEASE_*`) и локальной/CI-сборке подписанного `app-release.apk` (`com.mda.app`) находится в [docs/android-release-signing.md](docs/android-release-signing.md).
+
+- PR → `.github/workflows/ci.yml`
+- Push в `main` → `.github/workflows/build-release.yml` (артефакт `mda-release-apk`)
+- Тег `v*` → `.github/workflows/release.yml` (GitHub Release с `mda-<tag>.apk`)

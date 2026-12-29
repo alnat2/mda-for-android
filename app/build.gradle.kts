@@ -1,4 +1,7 @@
+import java.io.File
+import java.security.KeyStore
 import java.time.Duration
+import java.util.Properties
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 
 plugins {
@@ -8,6 +11,30 @@ plugins {
     alias(libs.plugins.hilt.android)
     alias(libs.plugins.kotlin.kapt)
 }
+
+val localSigningProperties = Properties().apply {
+    val propsFile = rootProject.file("local.properties")
+    if (propsFile.exists()) {
+        propsFile.inputStream().use(::load)
+    }
+}
+
+fun signingProp(name: String): String? =
+    System.getenv(name)?.takeIf { it.isNotBlank() }
+        ?: localSigningProperties.getProperty(name)?.takeIf { it.isNotBlank() }
+
+fun resolveReleaseKeystoreFile(path: String): File {
+    val candidate = File(path)
+    return if (candidate.isAbsolute) candidate else rootProject.file(path)
+}
+
+val releaseSigningKeys = listOf(
+    "MDA_RELEASE_STORE_FILE",
+    "MDA_RELEASE_STORE_PASSWORD",
+    "MDA_RELEASE_KEY_ALIAS",
+    "MDA_RELEASE_KEY_PASSWORD",
+)
+val releaseSigning = releaseSigningKeys.associateWith(::signingProp)
 
 configurations.all {
     resolutionStrategy.eachDependency {
@@ -42,6 +69,12 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+        create("release") {
+            storeFile = releaseSigning["MDA_RELEASE_STORE_FILE"]?.let(::resolveReleaseKeystoreFile)
+            storePassword = releaseSigning["MDA_RELEASE_STORE_PASSWORD"]
+            keyAlias = releaseSigning["MDA_RELEASE_KEY_ALIAS"]
+            keyPassword = releaseSigning["MDA_RELEASE_KEY_PASSWORD"]
+        }
     }
 
     buildTypes {
@@ -50,12 +83,13 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 
@@ -86,6 +120,47 @@ android {
             }
         }
     }
+}
+
+val validateReleaseSigning = tasks.register("validateReleaseSigning") {
+    group = "verification"
+    description = "Checks that a distributable release has a complete private signing configuration."
+    doLast {
+        val missing = releaseSigningKeys.filter { releaseSigning[it] == null }
+        check(missing.isEmpty()) {
+            "Release signing is incomplete. Set ${missing.joinToString()} in environment variables or local.properties (outside Git)."
+        }
+        val keystore = resolveReleaseKeystoreFile(releaseSigning.getValue("MDA_RELEASE_STORE_FILE")!!)
+        check(keystore.isFile) { "MDA_RELEASE_STORE_FILE must point to an existing keystore file." }
+        check(keystore.canonicalFile != file("debug.keystore").canonicalFile) {
+            "The checked-in debug.keystore cannot sign a distributable release."
+        }
+        val store = KeyStore.getInstance(
+            keystore,
+            releaseSigning.getValue("MDA_RELEASE_STORE_PASSWORD")!!.toCharArray(),
+        )
+        val certificate = store.getCertificate(releaseSigning.getValue("MDA_RELEASE_KEY_ALIAS")!!)
+            ?: error("MDA_RELEASE_KEY_ALIAS was not found in the release keystore.")
+        val debugCertificate = KeyStore.getInstance(file("debug.keystore"), "android".toCharArray())
+            .getCertificate("androiddebugkey")
+            ?: error("The checked-in debug.keystore has no androiddebugkey certificate.")
+        check(!certificate.encoded.contentEquals(debugCertificate.encoded)) {
+            "The checked-in debug certificate cannot sign a distributable release."
+        }
+    }
+}
+
+tasks.matching {
+    val name = it.name
+    val assemblesReleaseArtifact = name.startsWith("assembleRelease") &&
+        !name.endsWith("UnitTest") && !name.endsWith("AndroidTest")
+    val bundlesReleaseArtifact = name.startsWith("bundleRelease") &&
+        name != "bundleReleaseResources" && !name.startsWith("bundleReleaseClasses")
+    assemblesReleaseArtifact || bundlesReleaseArtifact ||
+        (name.startsWith("packageRelease") && name != "packageReleaseResources") ||
+        name.startsWith("signRelease")
+}.configureEach {
+    dependsOn(validateReleaseSigning)
 }
 
 dependencies {
