@@ -1,5 +1,6 @@
 package com.mda.app.ui.components
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.DragInteraction
@@ -17,7 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -118,11 +118,11 @@ fun ChaptersModal(
                                         modifier = Modifier.size(64.dp),
                                     )
                                 } else {
-                                    Icon(
-                                        painter = painterResource(id = R.drawable.ic_huge_audio_book_01),
+                                    Image(
+                                        painter = painterResource(id = R.drawable.audiobook_fallback),
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(32.dp),
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.size(64.dp),
                                     )
                                 }
                             }

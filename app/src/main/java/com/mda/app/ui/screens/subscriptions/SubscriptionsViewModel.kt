@@ -7,7 +7,10 @@ import com.mda.app.data.model.Podcast
 import com.mda.app.data.network.MdaApiClient
 import com.mda.app.playback.PlaybackController
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,10 +27,10 @@ data class PendingUnsubscribeUi(
 
 data class SubscriptionsUiState(
     val podcasts: List<Podcast> = emptyList(),
+    val episodesByPodcast: Map<Long, List<Episode>> = emptyMap(),
     val selectedPodcastId: Long? = null,
-    val episodes: List<Episode> = emptyList(),
     val playlistEpisodeIds: Set<Long> = emptySet(),
-    val showAllEpisodes: Boolean = true,
+    val showAllEpisodes: Boolean = false,
     val isLoading: Boolean = false,
     val isRefreshingAll: Boolean = false,
     val refreshingPodcastIds: Set<Long> = emptySet(),
@@ -37,12 +40,41 @@ data class SubscriptionsUiState(
     val activeNotesEpisode: Episode? = null,
     val lastRefreshLabel: String? = null,
 ) {
-    val selectedPodcast: Podcast?
-        get() = podcasts.firstOrNull { it.id == selectedPodcastId } ?: podcasts.firstOrNull()
+    val podcastsWithPending: List<Podcast>
+        get() = podcasts.filter { it.id != pendingUnsubscribe?.podcastId }
 
-    val visibleEpisodes: List<Episode>
-        get() = if (showAllEpisodes) episodes else episodes.filterNot { it.isListened }
+    val visiblePodcasts: List<Podcast>
+        get() = if (showAllEpisodes) {
+            podcastsWithPending
+        } else {
+            podcastsWithPending.filter { podcast ->
+                episodesByPodcast[podcast.id].orEmpty().any { isEpisodeVisibleByDefault(it, playlistEpisodeIds) }
+            }
+        }
+
+    val podcastsWithUnlistenedCount: Int
+        get() = podcastsWithPending.count { podcast ->
+            episodesByPodcast[podcast.id].orEmpty().any { !it.isListened }
+        }
+
+    val selectedPodcast: Podcast?
+        get() = visiblePodcasts.firstOrNull { it.id == selectedPodcastId } ?: visiblePodcasts.firstOrNull()
+
+    fun episodesFor(podcastId: Long): List<Episode> =
+        episodesByPodcast[podcastId].orEmpty()
+
+    fun visibleEpisodesFor(podcastId: Long): List<Episode> {
+        val all = episodesFor(podcastId)
+        return if (showAllEpisodes) {
+            all
+        } else {
+            all.filter { isEpisodeVisibleByDefault(it, playlistEpisodeIds) }
+        }
+    }
 }
+
+internal fun isEpisodeVisibleByDefault(episode: Episode, playlistEpisodeIds: Set<Long>): Boolean =
+    episode.id in playlistEpisodeIds || !episode.isListened
 
 @HiltViewModel
 class SubscriptionsViewModel @Inject constructor(
@@ -55,7 +87,6 @@ class SubscriptionsViewModel @Inject constructor(
 
     private var pendingUndoJob: Job? = null
     private var pendingUndoPodcastId: Long? = null
-    private var selectPodcastJob: Job? = null
 
     fun podcastImageUrl(podcastId: Long): String = api.podcastImageUrl(podcastId)
 
@@ -69,30 +100,45 @@ class SubscriptionsViewModel @Inject constructor(
         if (showLoading) {
             _uiState.update { it.copy(isLoading = true, error = null) }
         }
-        runCatching {
-            val podcasts = api.listPodcasts()
-            val queue = api.getPlaybackQueue().queue.orEmpty()
+        try {
+            val (podcasts, queue, allEpisodes) = coroutineScope {
+                val podcastsDeferred = async { api.listPodcasts() }
+                val queueDeferred = async { api.getPlaybackQueue().queue.orEmpty() }
+                val episodesDeferred = async { api.listEpisodes() }
+                Triple(
+                    podcastsDeferred.await(),
+                    queueDeferred.await(),
+                    episodesDeferred.await(),
+                )
+            }
             val inPlaylist = queue.filter { !it.isAudiobook }.map { it.id }.toSet()
-            val targetId = selectId ?: _uiState.value.selectedPodcastId
-            val resolvedId = podcasts.firstOrNull { it.id == targetId }?.id ?: podcasts.firstOrNull()?.id
-            val episodes = if (resolvedId != null) api.listPodcastEpisodes(resolvedId) else emptyList()
+            val byPodcast = allEpisodes.groupBy { it.podcastId }
             val lastChecked = podcasts
                 .mapNotNull { it.lastChecked?.takeIf { ts -> ts.isNotBlank() } }
                 .maxOrNull()
-            Triple(podcasts, resolvedId, Triple(episodes, inPlaylist, lastChecked))
-        }.onSuccess { (podcasts, resolvedId, triple) ->
-            _uiState.update {
-                it.copy(
+            _uiState.update { current ->
+                val withPending = podcasts.filter { it.id != current.pendingUnsubscribe?.podcastId }
+                val visible = if (current.showAllEpisodes) {
+                    withPending
+                } else {
+                    withPending.filter { p -> byPodcast[p.id].orEmpty().any { isEpisodeVisibleByDefault(it, inPlaylist) } }
+                }
+                val targetId = selectId ?: current.selectedPodcastId
+                val resolvedId = visible.firstOrNull { it.id == targetId }?.id
+                    ?: visible.firstOrNull()?.id
+                current.copy(
                     podcasts = podcasts,
+                    episodesByPodcast = byPodcast,
                     selectedPodcastId = resolvedId,
-                    episodes = triple.first,
-                    playlistEpisodeIds = triple.second,
-                    lastRefreshLabel = triple.third?.let { ts -> "Last refresh ${ts.take(16).replace('T', ' ')}" },
+                    playlistEpisodeIds = inPlaylist,
+                    lastRefreshLabel = lastChecked?.let { ts -> "Last refresh ${ts.take(16).replace('T', ' ')}" },
                     isLoading = false,
                     error = null,
                 )
             }
-        }.onFailure { err ->
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (err: Exception) {
             _uiState.update {
                 it.copy(
                     isLoading = false,
@@ -103,45 +149,46 @@ class SubscriptionsViewModel @Inject constructor(
     }
 
     fun selectPodcast(podcastId: Long) {
-        if (_uiState.value.selectedPodcastId == podcastId && _uiState.value.episodes.isNotEmpty()) return
-        selectPodcastJob?.cancel()
-        _uiState.update { it.copy(selectedPodcastId = podcastId, episodes = emptyList(), error = null) }
-        selectPodcastJob = viewModelScope.launch {
-            runCatching { api.listPodcastEpisodes(podcastId) }
-                .onSuccess { episodes ->
-                    _uiState.update {
-                        if (it.selectedPodcastId == podcastId) it.copy(episodes = episodes) else it
-                    }
-                }
-                .onFailure { err ->
-                    _uiState.update {
-                        if (it.selectedPodcastId == podcastId) {
-                            it.copy(error = err.message ?: "Failed to load episodes")
-                        } else {
-                            it
-                        }
-                    }
-                }
+        _uiState.update { state ->
+            if (state.selectedPodcastId == podcastId) state else state.copy(selectedPodcastId = podcastId)
         }
     }
 
     fun toggleVisibility() {
-        _uiState.update { it.copy(showAllEpisodes = !it.showAllEpisodes) }
+        _uiState.update { state ->
+            val nextShowAll = !state.showAllEpisodes
+            val nextVisible = if (nextShowAll) {
+                state.podcastsWithPending
+            } else {
+                state.podcastsWithPending.filter { p ->
+                    state.episodesByPodcast[p.id].orEmpty().any { isEpisodeVisibleByDefault(it, state.playlistEpisodeIds) }
+                }
+            }
+            val nextSelectedId = nextVisible.firstOrNull { it.id == state.selectedPodcastId }?.id
+                ?: nextVisible.firstOrNull()?.id
+            state.copy(
+                showAllEpisodes = nextShowAll,
+                selectedPodcastId = nextSelectedId,
+            )
+        }
     }
 
     fun refreshAll() {
         viewModelScope.launch {
             _uiState.update { it.copy(isRefreshingAll = true, error = null) }
-            runCatching {
+            try {
                 api.refreshAllPodcasts()
                 delay(1000L)
                 loadAllInternal(showLoading = false)
-            }.onFailure { err ->
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Exception) {
                 _uiState.update {
                     it.copy(error = err.message ?: "Refresh failed")
                 }
+            } finally {
+                _uiState.update { it.copy(isRefreshingAll = false) }
             }
-            _uiState.update { it.copy(isRefreshingAll = false) }
         }
     }
 
@@ -157,13 +204,14 @@ class SubscriptionsViewModel @Inject constructor(
                 .onSuccess { res ->
                     val episodes = runCatching { api.listPodcastEpisodes(podcast.id) }.getOrNull()
                     _uiState.update { state ->
+                        val updatedMap = if (episodes != null) {
+                            state.episodesByPodcast + (podcast.id to episodes)
+                        } else {
+                            state.episodesByPodcast
+                        }
                         state.copy(
                             refreshingPodcastIds = state.refreshingPodcastIds - podcast.id,
-                            episodes = if (state.selectedPodcastId == podcast.id && episodes != null) {
-                                episodes
-                            } else {
-                                state.episodes
-                            },
+                            episodesByPodcast = updatedMap,
                             lastRefreshLabel = res.lastChecked?.takeIf { it.isNotBlank() }?.let { ts ->
                                 "Last refresh ${ts.take(16).replace('T', ' ')}"
                             } ?: state.lastRefreshLabel,
@@ -208,7 +256,7 @@ class SubscriptionsViewModel @Inject constructor(
             if (targetId != null) {
                 runCatching { api.deletePodcast(targetId) }
                     .onSuccess {
-                        loadAll()
+                        loadAllInternal(showLoading = false)
                         playbackController.refreshQueue(preferServerPosition = false)
                     }
                     .onFailure { err ->
@@ -240,7 +288,9 @@ class SubscriptionsViewModel @Inject constructor(
                 .onSuccess {
                     val episodes = runCatching { api.listPodcastEpisodes(podcastId) }.getOrNull()
                     if (episodes != null) {
-                        _uiState.update { it.copy(episodes = episodes) }
+                        _uiState.update { state ->
+                            state.copy(episodesByPodcast = state.episodesByPodcast + (podcastId to episodes))
+                        }
                     }
                 }
                 .onFailure { err ->
@@ -290,10 +340,11 @@ class SubscriptionsViewModel @Inject constructor(
             runCatching { api.setEpisodeListened(episode.id, next) }
                 .onSuccess {
                     _uiState.update { state ->
+                        val podcastEpisodes = state.episodesByPodcast[episode.podcastId].orEmpty().map {
+                            if (it.id == episode.id) it.copy(isListened = next) else it
+                        }
                         state.copy(
-                            episodes = state.episodes.map {
-                                if (it.id == episode.id) it.copy(isListened = next) else it
-                            },
+                            episodesByPodcast = state.episodesByPodcast + (episode.podcastId to podcastEpisodes),
                             busyEpisodeIds = state.busyEpisodeIds - episode.id,
                         )
                     }
