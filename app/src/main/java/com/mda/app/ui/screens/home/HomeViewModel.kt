@@ -76,7 +76,11 @@ class HomeViewModel @Inject constructor(
         if (index !in current.indices || targetIndex !in current.indices) return
         val moved = current.removeAt(index)
         current.add(targetIndex, moved)
-        val payload = current.map {
+        persistQueueOrder(current)
+    }
+
+    fun persistQueueOrder(orderedQueue: List<PlaybackQueueItem>) {
+        val payload = orderedQueue.map {
             ReorderItem(
                 id = if (it.isAudiobook) it.effectiveBookId else it.id,
                 type = if (it.isAudiobook) "audiobook" else "episode",

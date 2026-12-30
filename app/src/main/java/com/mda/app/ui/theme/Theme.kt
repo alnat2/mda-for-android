@@ -11,6 +11,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
@@ -35,6 +36,8 @@ private val LightColorScheme = lightColorScheme(
     surfaceContainerHigh = LightAccent,
     error = LightDestructive,
     onError = Color.White,
+    errorContainer = LightDestructive.copy(alpha = 0.14f),
+    onErrorContainer = LightDestructive,
 )
 
 private val DarkColorScheme = darkColorScheme(
@@ -56,7 +59,11 @@ private val DarkColorScheme = darkColorScheme(
     surfaceContainerHigh = DarkAccent,
     error = DarkDestructive,
     onError = Color.White,
+    errorContainer = DarkDestructive.copy(alpha = 0.22f),
+    onErrorContainer = DarkDestructive,
 )
+
+val LocalMdaDarkTheme = compositionLocalOf { true }
 
 val ColorScheme.accent: Color
     get() = surfaceContainerHigh
@@ -111,6 +118,7 @@ fun MdaTheme(
         typography = Typography,
     ) {
         CompositionLocalProvider(
+            LocalMdaDarkTheme provides darkTheme,
             LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = InterFontFamily),
             content = content,
         )

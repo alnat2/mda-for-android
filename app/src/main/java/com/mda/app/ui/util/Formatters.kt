@@ -1,7 +1,6 @@
 package com.mda.app.ui.util
 
 import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
@@ -32,15 +31,29 @@ object Formatters {
     }
 
     fun formatSpeed(speed: Float): String {
-        val formatted = if (speed % 1f == 0f) {
+        return "${formatSpeedValue(speed)}x"
+    }
+
+    fun formatSpeedValue(speed: Float): String {
+        return if (speed % 1f == 0f) {
             "%.1f".format(Locale.US, speed)
         } else {
             "%.2f".format(Locale.US, speed).trimEnd('0')
         }
-        return "${formatted}x"
     }
 
-    fun formatDateShort(iso: String?): String {
+    fun formatAudiobookProgressDuration(positionSeconds: Int, durationSeconds: Int): String {
+        val pos = formatDurationShort(positionSeconds.coerceAtLeast(0)).ifBlank { "0s" }
+        val dur = formatDurationShort(durationSeconds.coerceAtLeast(0))
+        return if (dur.isBlank()) pos else "$pos / $dur"
+    }
+
+    fun formatRemainingTimeMs(durationMs: Long, positionMs: Long): String {
+        if (durationMs <= 0L) return "0:00"
+        return formatTimeMs((durationMs - positionMs).coerceAtLeast(0L))
+    }
+
+    fun formatDateDot(iso: String?): String {
         if (iso.isNullOrBlank()) return ""
         val patterns = listOf(
             "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
@@ -55,7 +68,7 @@ object Formatters {
                 }.parse(iso)
             }.getOrNull()
             if (parsed != null) {
-                return SimpleDateFormat("dd MMM", Locale.getDefault()).format(parsed)
+                return SimpleDateFormat("dd.MM.yy", Locale.US).format(parsed)
             }
         }
         return iso.take(10)

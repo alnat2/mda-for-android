@@ -5,6 +5,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,11 +22,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -36,12 +41,15 @@ import com.mda.app.data.preferences.AppPreferences
 import com.mda.app.data.repository.AuthRepository
 import com.mda.app.data.repository.AuthState
 import com.mda.app.playback.PlaybackController
-import com.mda.app.ui.components.MdaBottomNavBar
-import com.mda.app.ui.components.MdaPrimaryButton
-import com.mda.app.ui.components.MiniPlayerBar
-import com.mda.app.ui.components.NavTab
-import com.mda.app.ui.components.NotificationBanner
-import com.mda.app.ui.screens.addpodcast.AddPodcastScreen
+import com.mda.app.ui.components.AddPodcastMobile
+import com.mda.app.ui.components.AddPodcastMode
+import com.mda.app.ui.components.MdaBottomNav
+import com.mda.app.ui.components.MdaButton
+import com.mda.app.ui.components.MdaNavTab
+import com.mda.app.ui.components.MdaStatusBanner
+import com.mda.app.ui.components.MiniPlayer
+import com.mda.app.ui.components.ModalScreenMobile
+import com.mda.app.ui.components.StatusBannerType
 import com.mda.app.ui.screens.addpodcast.AddPodcastViewModel
 import com.mda.app.ui.screens.audiobooks.AudiobooksScreen
 import com.mda.app.ui.screens.audiobooks.AudiobooksViewModel
@@ -137,15 +145,13 @@ private fun MdaAppRoot(
                     .fillMaxSize()
                     .background(MaterialTheme.colorScheme.background)
                     .padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp, androidx.compose.ui.Alignment.CenterVertically),
+                verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
             ) {
-                NotificationBanner(
+                MdaStatusBanner(
                     message = "Cannot reach ${BuildConfig.MDA_BASE_URL}\n${state.message}",
-                    isError = true,
-                )
-                MdaPrimaryButton(
-                    text = "Retry connection",
-                    onClick = { scope.launch { authRepository.checkSession() } },
+                    type = StatusBannerType.Error,
+                    actionLabel = "Retry connection",
+                    onAction = { scope.launch { authRepository.checkSession() } },
                 )
             }
         }
@@ -200,84 +206,161 @@ private fun AuthenticatedShell(
     val currentRoute = backStackEntry?.destination?.route
     val playbackState by playbackController.uiState.collectAsState()
     val useMiniPlayer by preferences.useMiniPlayer.collectAsState(initial = true)
+    val context = LocalContext.current
 
-    val tabs = remember {
-        listOf(
-            NavTab(Routes.Player, "Player", R.drawable.ic_huge_play),
-            NavTab(Routes.Subscriptions, "Podcasts", R.drawable.ic_huge_podcast),
-            NavTab(Routes.Audiobooks, "Abooks", R.drawable.ic_huge_audio_book_01),
-            NavTab(Routes.Settings, "Settings", R.drawable.ic_huge_setting_01),
-            NavTab(Routes.AddPodcast, "Add", R.drawable.ic_huge_dashboard_square_add),
-        )
-    }
+    var showAddPodcastModal by remember { mutableStateOf(false) }
+    var addPodcastMode by remember { mutableStateOf(AddPodcastMode.RssFeedUrl) }
+    var subscriptionsRefreshKey by remember { mutableIntStateOf(0) }
+    val addPodcastViewModel: AddPodcastViewModel = hiltViewModel()
+    val addPodcastState by addPodcastViewModel.uiState.collectAsState()
 
     val navigateTo: (String) -> Unit = { route ->
-        navController.navigate(route) {
-            popUpTo(navController.graph.startDestinationId) { saveState = true }
-            launchSingleTop = true
-            restoreState = true
+        if (route == Routes.AddPodcast) {
+            addPodcastViewModel.dismissBanner()
+            addPodcastMode = AddPodcastMode.RssFeedUrl
+            showAddPodcastModal = true
+        } else {
+            navController.navigate(route) {
+                popUpTo(navController.graph.startDestinationId) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
         }
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        bottomBar = {
-            Column {
-                if (useMiniPlayer && currentRoute != Routes.Player && playbackState.activeItem != null) {
-                    MiniPlayerBar(
-                        playbackState = playbackState,
-                        onTogglePlayPause = playbackController::togglePlayPause,
-                        onSeekBy = playbackController::seekBy,
-                        onOpenPlayer = { navigateTo(Routes.Player) },
-                    )
-                }
-                MdaBottomNavBar(
+    val opmlLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            addPodcastViewModel.importOpml(
+                context = context,
+                uri = uri,
+                onImported = {
+                    showAddPodcastModal = false
+                    subscriptionsRefreshKey++
+                    navigateTo(Routes.Subscriptions)
+                },
+            )
+        }
+    }
+
+    BackHandler(enabled = showAddPodcastModal) {
+        if (!addPodcastState.isSubmitting) {
+            showAddPodcastModal = false
+        }
+    }
+
+    val tabs = remember {
+        listOf(
+            MdaNavTab(Routes.Player, "Player", R.drawable.ic_huge_play),
+            MdaNavTab(Routes.Subscriptions, "Podcasts", R.drawable.ic_huge_podcast),
+            MdaNavTab(Routes.Audiobooks, "Abooks", R.drawable.ic_huge_audio_book_01),
+            MdaNavTab(Routes.Settings, "Settings", R.drawable.ic_huge_setting_01),
+            MdaNavTab(Routes.AddPodcast, "Add", R.drawable.ic_huge_dashboard_square_add),
+        )
+    }
+
+    val openAddModal: (AddPodcastMode) -> Unit = { mode ->
+        addPodcastViewModel.dismissBanner()
+        addPodcastMode = mode
+        showAddPodcastModal = true
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            bottomBar = {
+                MdaBottomNav(
                     tabs = tabs,
-                    currentRoute = currentRoute,
+                    currentRoute = if (showAddPodcastModal) Routes.AddPodcast else currentRoute,
                     onNavigate = navigateTo,
                 )
-            }
-        },
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
-            NavHost(
-                navController = navController,
-                startDestination = Routes.Player,
+            },
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
             ) {
-                composable(Routes.Player) {
-                    val vm: HomeViewModel = hiltViewModel()
-                    HomeScreen(
-                        viewModel = vm,
-                        onNavigateToSubscriptions = { navigateTo(Routes.Subscriptions) },
-                        onNavigateToAddPodcast = { navigateTo(Routes.AddPodcast) },
+                NavHost(
+                    navController = navController,
+                    startDestination = Routes.Player,
+                ) {
+                    composable(Routes.Player) {
+                        val vm: HomeViewModel = hiltViewModel()
+                        HomeScreen(
+                            viewModel = vm,
+                            onAddRssFeed = { openAddModal(AddPodcastMode.RssFeedUrl) },
+                            onImportOpml = { openAddModal(AddPodcastMode.ImportOpmlFile) },
+                        )
+                    }
+                    composable(Routes.Subscriptions) {
+                        val vm: SubscriptionsViewModel = hiltViewModel()
+                        SubscriptionsScreen(
+                            viewModel = vm,
+                            refreshKey = subscriptionsRefreshKey,
+                            onAddRssFeed = { openAddModal(AddPodcastMode.RssFeedUrl) },
+                            onImportOpml = { openAddModal(AddPodcastMode.ImportOpmlFile) },
+                        )
+                    }
+                    composable(Routes.Audiobooks) {
+                        val vm: AudiobooksViewModel = hiltViewModel()
+                        AudiobooksScreen(viewModel = vm)
+                    }
+                    composable(Routes.Settings) {
+                        val vm: SettingsViewModel = hiltViewModel()
+                        SettingsScreen(viewModel = vm)
+                    }
+                }
+
+                if (useMiniPlayer && currentRoute != Routes.Player && playbackState.activeItem != null && !showAddPodcastModal) {
+                    MiniPlayer(
+                        isPlaying = playbackState.isPlaying,
+                        onPlayToggle = playbackController::togglePlayPause,
+                        onSeekBackward = { playbackController.seekBy(-15) },
+                        onSeekForward = { playbackController.seekBy(30) },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 12.dp),
                     )
                 }
-                composable(Routes.Subscriptions) {
-                    val vm: SubscriptionsViewModel = hiltViewModel()
-                    SubscriptionsScreen(
-                        viewModel = vm,
-                        onNavigateToAddPodcast = { navigateTo(Routes.AddPodcast) },
-                    )
-                }
-                composable(Routes.Audiobooks) {
-                    val vm: AudiobooksViewModel = hiltViewModel()
-                    AudiobooksScreen(viewModel = vm)
-                }
-                composable(Routes.Settings) {
-                    val vm: SettingsViewModel = hiltViewModel()
-                    SettingsScreen(viewModel = vm)
-                }
-                composable(Routes.AddPodcast) {
-                    val vm: AddPodcastViewModel = hiltViewModel()
-                    AddPodcastScreen(
-                        viewModel = vm,
-                        onDone = { navigateTo(Routes.Subscriptions) },
-                    )
-                }
+            }
+        }
+
+        if (showAddPodcastModal) {
+            ModalScreenMobile(
+                onDismissRequest = {
+                    if (!addPodcastState.isSubmitting) {
+                        showAddPodcastModal = false
+                    }
+                },
+            ) {
+                AddPodcastMobile(
+                    mode = addPodcastMode,
+                    onModeChange = { mode ->
+                        addPodcastViewModel.dismissBanner()
+                        addPodcastMode = mode
+                    },
+                    url = addPodcastState.rssUrl,
+                    onUrlChange = addPodcastViewModel::updateRssUrl,
+                    isSubmitting = addPodcastState.isSubmitting,
+                    errorMessage = addPodcastState.error,
+                    onDismiss = {
+                        if (!addPodcastState.isSubmitting) {
+                            showAddPodcastModal = false
+                        }
+                    },
+                    onAddUrl = {
+                        addPodcastViewModel.submitRss {
+                            showAddPodcastModal = false
+                            subscriptionsRefreshKey++
+                            navigateTo(Routes.Subscriptions)
+                        }
+                    },
+                    onImportOpml = {
+                        opmlLauncher.launch(arrayOf("text/xml", "application/xml", "*/*"))
+                    },
+                )
             }
         }
     }

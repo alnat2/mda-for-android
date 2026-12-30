@@ -1,0 +1,283 @@
+package com.mda.app.ui.components
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.mda.app.R
+import com.mda.app.ui.theme.accent
+
+@Composable
+fun PodcastCard(
+    title: String,
+    description: String,
+    selected: Boolean,
+    onUnsubscribe: () -> Unit,
+    modifier: Modifier = Modifier,
+    imageUrl: String? = null,
+    isRefreshing: Boolean = false,
+    refreshEnabled: Boolean = true,
+    isUnsubscribing: Boolean = false,
+    isUnsubscribePending: Boolean = false,
+    unsubscribeEnabled: Boolean = true,
+    errorMessage: String? = null,
+    onRefresh: () -> Unit = {},
+) {
+    val background = if (selected) {
+        MaterialTheme.colorScheme.accent
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    val borderColor = if (errorMessage != null) {
+        MaterialTheme.colorScheme.error
+    } else {
+        MaterialTheme.colorScheme.outline
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 160.dp)
+            .figmaDropShadow(radius = 16.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(background)
+            .border(1.dp, borderColor, RoundedCornerShape(16.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PodcastArtwork(title = title, imageUrl = imageUrl)
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = title,
+                        fontSize = 20.sp,
+                        lineHeight = 28.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (errorMessage != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.errorContainer)
+                                .semantics { contentDescription = "Podcast error" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "!",
+                                fontSize = 14.sp,
+                                lineHeight = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = errorMessage ?: description,
+                    fontSize = 16.sp,
+                    lineHeight = 24.sp,
+                    fontWeight = FontWeight.Normal,
+                    color = if (errorMessage == null) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            MdaButton(
+                text = if (isRefreshing) "Refreshing" else "Refresh",
+                primary = false,
+                outlined = true,
+                iconRes = R.drawable.ic_huge_refresh_dot,
+                iconRotating = isRefreshing,
+                containerColor = MaterialTheme.colorScheme.background,
+                contentColor = MaterialTheme.colorScheme.onBackground,
+                height = 32.dp,
+                modifier = Modifier.weight(1f),
+                enabled = refreshEnabled && !isRefreshing,
+                onClick = onRefresh,
+            )
+            MdaButton(
+                text = when {
+                    isUnsubscribing -> "Removing"
+                    isUnsubscribePending -> "Pending"
+                    else -> "Unsubscribe"
+                },
+                primary = false,
+                elevation = 0.dp,
+                height = 32.dp,
+                modifier = Modifier.weight(1f),
+                enabled = unsubscribeEnabled && !isUnsubscribing && !isUnsubscribePending,
+                onClick = onUnsubscribe,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PodcastArtwork(
+    title: String,
+    imageUrl: String?,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val artworkSizePx = with(LocalDensity.current) { PodcastArtworkSize.roundToPx() }
+    var imageLoaded by remember(imageUrl) { mutableStateOf(false) }
+    val imageRequest = remember(context, imageUrl, artworkSizePx) {
+        imageUrl?.takeIf { it.isNotBlank() }?.let { url ->
+            ImageRequest.Builder(context)
+                .data(url)
+                .size(artworkSizePx, artworkSizePx)
+                .crossfade(false)
+                .build()
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .size(PodcastArtworkSize)
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (!imageLoaded) {
+            Image(
+                painter = painterResource(R.drawable.podcast_fallback),
+                contentDescription = "$title fallback cover",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (imageRequest != null) {
+            AsyncImage(
+                model = imageRequest,
+                contentDescription = if (imageLoaded) "$title cover" else null,
+                contentScale = ContentScale.Crop,
+                onLoading = { imageLoaded = false },
+                onSuccess = { imageLoaded = true },
+                onError = { imageLoaded = false },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .alpha(if (imageLoaded) 1f else 0f),
+            )
+        }
+    }
+}
+
+private val PodcastArtworkSize = 88.dp
+
+@Composable
+fun MarkAllListenedHeader(
+    summary: String,
+    enabled: Boolean = true,
+    isLoading: Boolean = false,
+    onMarkAllListened: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(50.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = summary,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = if (isLoading) "Marking…" else "Mark all listened",
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (enabled) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.then(
+                    if (enabled && !isLoading) {
+                        Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = ripple(bounded = true),
+                                onClick = onMarkAllListened,
+                            )
+                    } else {
+                        Modifier
+                    },
+                ),
+            )
+        }
+    }
+}

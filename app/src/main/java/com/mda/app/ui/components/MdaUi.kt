@@ -1,0 +1,711 @@
+package com.mda.app.ui.components
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.mda.app.R
+
+data class MdaNavTab(
+    val route: String,
+    val label: String,
+    val iconRes: Int,
+)
+
+@Composable
+fun PageHeader(
+    title: String,
+    subtitle: String? = null,
+    showActions: Boolean = false,
+    onRefreshClick: (() -> Unit)? = null,
+    isRefreshing: Boolean = false,
+    viewActionDescription: String = "View",
+    viewIconRes: Int = R.drawable.ic_huge_view,
+    onViewClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    fontSize = 16.sp,
+                    lineHeight = 24.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        if (showActions) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (onRefreshClick != null || isRefreshing) {
+                    SquareIconButton(
+                        iconRes = R.drawable.ic_huge_refresh_dot,
+                        contentDescription = "Refresh",
+                        iconRotating = isRefreshing,
+                        containerColor = MaterialTheme.colorScheme.background,
+                        contentColor = MaterialTheme.colorScheme.primary,
+                        size = 44.dp,
+                        iconSize = 24.dp,
+                        radius = 10.dp,
+                        shadowStyle = FigmaShadowStyle.Sm,
+                        enabled = !isRefreshing && onRefreshClick != null,
+                        onClick = onRefreshClick,
+                    )
+                }
+                if (onViewClick != null) {
+                    SquareIconButton(
+                        iconRes = viewIconRes,
+                        contentDescription = viewActionDescription,
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.background,
+                        size = 44.dp,
+                        iconSize = 24.dp,
+                        radius = 10.dp,
+                        shadowStyle = FigmaShadowStyle.Sm,
+                        onClick = onViewClick,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SquareIconButton(
+    iconRes: Int,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    containerColor: Color = MaterialTheme.colorScheme.background,
+    contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    size: Dp = 40.dp,
+    iconSize: Dp = 16.dp,
+    iconRotating: Boolean = false,
+    pulseOnIconChange: Boolean = false,
+    alpha: Float = 1f,
+    testTag: String? = null,
+    radius: Dp = 8.dp,
+    border: BorderStroke? = null,
+    elevation: Dp = 1.dp,
+    shadowStyle: FigmaShadowStyle? = null,
+    enabled: Boolean = true,
+    onClick: (() -> Unit)? = null,
+) {
+    val iconRotation = rotatingIconDegrees(iconRotating)
+    val pulseScale = rememberIconChangePulseScale(iconRes = iconRes, enabled = pulseOnIconChange)
+    val shape = RoundedCornerShape(radius)
+    val clickModifier = if (onClick == null) {
+        if (enabled) Modifier else Modifier.semantics { disabled() }
+    } else {
+        Modifier.clickable(
+            enabled = enabled,
+            interactionSource = remember { MutableInteractionSource() },
+            indication = ripple(bounded = true),
+            role = Role.Button,
+            onClick = onClick,
+        )
+    }
+    val shadowModifier = when {
+        shadowStyle != null -> Modifier.figmaDropShadow(style = shadowStyle, radius = radius)
+        elevation > 0.dp -> Modifier.figmaDropShadow(radius = radius)
+        else -> Modifier
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .then(
+                if (pulseScale != null || alpha < 1f) {
+                    Modifier.graphicsLayer {
+                        val s = pulseScale?.value ?: 1f
+                        scaleX = s
+                        scaleY = s
+                        this.alpha = alpha
+                    }
+                } else {
+                    Modifier
+                },
+            )
+            .size(size)
+            .then(shadowModifier)
+            .clip(shape)
+            .background(containerColor)
+            .then(
+                if (border != null) {
+                    Modifier.border(border, shape)
+                } else if (!com.mda.app.ui.theme.LocalMdaDarkTheme.current && containerColor == MaterialTheme.colorScheme.background) {
+                    Modifier.border(1.dp, MaterialTheme.colorScheme.outline, shape)
+                } else {
+                    Modifier
+                },
+            )
+            .then(clickModifier)
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
+            .semantics { this.contentDescription = contentDescription },
+    ) {
+        Icon(
+            painter = painterResource(id = iconRes),
+            contentDescription = null,
+            modifier = Modifier
+                .size(iconSize)
+                .rotate(iconRotation),
+            tint = contentColor,
+        )
+    }
+}
+
+@Composable
+fun MdaButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    primary: Boolean = true,
+    outlined: Boolean = false,
+    height: Dp = 32.dp,
+    radius: Dp = 8.dp,
+    iconRes: Int? = null,
+    iconRotating: Boolean = false,
+    containerColor: Color? = null,
+    contentColor: Color? = null,
+    elevation: Dp = 1.dp,
+    enabled: Boolean = true,
+    onClick: () -> Unit = {},
+) {
+    val iconRotation = rotatingIconDegrees(iconRotating)
+    val background = containerColor ?: if (primary) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.secondaryContainer
+    }
+    val foreground = contentColor ?: if (primary) {
+        MaterialTheme.colorScheme.onPrimary
+    } else {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    }
+    val shape = RoundedCornerShape(radius)
+    Box(
+        modifier = modifier
+            .heightIn(min = height)
+            .then(if (elevation > 0.dp) Modifier.figmaDropShadow(radius = radius) else Modifier)
+            .clip(shape)
+            .background(background)
+            .then(if (outlined) Modifier.border(1.dp, MaterialTheme.colorScheme.outline, shape) else Modifier)
+            .alpha(if (enabled) 1f else 0.65f)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(bounded = true),
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (iconRes != null) {
+                Icon(
+                    painter = painterResource(id = iconRes),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(16.dp)
+                        .rotate(iconRotation),
+                    tint = foreground,
+                )
+            }
+            Text(
+                text = text,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                fontWeight = FontWeight.Medium,
+                color = foreground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
+private fun rememberIconChangePulseScale(
+    iconRes: Int,
+    enabled: Boolean,
+): State<Float>? {
+    if (!enabled) return null
+    val scale = remember { Animatable(1f) }
+    var previousIconRes by remember { mutableIntStateOf(iconRes) }
+    LaunchedEffect(iconRes) {
+        if (previousIconRes != iconRes) {
+            previousIconRes = iconRes
+            scale.playScalePulse()
+        }
+    }
+    return scale.asState()
+}
+
+internal suspend fun Animatable<Float, AnimationVector1D>.playScalePulse() {
+    animateTo(
+        targetValue = 1.18f,
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+    )
+    animateTo(
+        targetValue = 1.0f,
+        animationSpec = tween(durationMillis = 200, easing = FastOutLinearInEasing),
+    )
+}
+
+@Composable
+private fun rotatingIconDegrees(rotating: Boolean): Float {
+    if (!rotating) return 0f
+    val transition = rememberInfiniteTransition(label = "refresh_icon_rotation")
+    val rotation by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = -360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 800, easing = LinearEasing),
+        ),
+        label = "refresh_icon_degrees",
+    )
+    return rotation
+}
+
+@Composable
+fun MdaInput(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String = "",
+    trailingIconRes: Int? = null,
+    trailingIconContentDescription: String? = null,
+    onTrailingIconClick: (() -> Unit)? = null,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    enabled: Boolean = true,
+) {
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        singleLine = true,
+        enabled = enabled,
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
+        visualTransformation = visualTransformation,
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        textStyle = TextStyle(
+            fontFamily = MaterialTheme.typography.bodyLarge.fontFamily,
+            fontSize = 16.sp,
+            lineHeight = 24.sp,
+            fontWeight = FontWeight.Normal,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+        ),
+        modifier = modifier
+            .heightIn(min = 36.dp)
+            .figmaDropShadow(style = FigmaShadowStyle.Xs, radius = 8.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.background)
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
+            .padding(
+                start = 12.dp,
+                end = if (trailingIconRes != null && onTrailingIconClick != null) 2.dp else 12.dp,
+                top = 4.dp,
+                bottom = 4.dp,
+            ),
+        decorationBox = { innerTextField ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    if (value.isEmpty()) {
+                        Text(
+                            text = placeholder,
+                            fontSize = 16.sp,
+                            lineHeight = 24.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    innerTextField()
+                }
+                if (trailingIconRes != null) {
+                    if (onTrailingIconClick != null) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    role = Role.Button,
+                                    onClick = onTrailingIconClick,
+                                ),
+                        ) {
+                            Icon(
+                                painter = painterResource(id = trailingIconRes),
+                                contentDescription = trailingIconContentDescription,
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Icon(
+                            painter = painterResource(id = trailingIconRes),
+                            contentDescription = trailingIconContentDescription,
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
+        },
+    )
+}
+
+@Composable
+fun LabeledInput(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    inputModifier: Modifier = Modifier,
+    trailingIconRes: Int? = null,
+    trailingIconContentDescription: String? = null,
+    onTrailingIconClick: (() -> Unit)? = null,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = label,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        MdaInput(
+            value = value,
+            onValueChange = onValueChange,
+            placeholder = placeholder,
+            trailingIconRes = trailingIconRes,
+            trailingIconContentDescription = trailingIconContentDescription,
+            onTrailingIconClick = onTrailingIconClick,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+            visualTransformation = visualTransformation,
+            modifier = inputModifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+fun mdaSwitchColors() = SwitchDefaults.colors(
+    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+    checkedTrackColor = MaterialTheme.colorScheme.primary,
+    checkedBorderColor = Color.Transparent,
+    uncheckedThumbColor = MaterialTheme.colorScheme.background,
+    uncheckedTrackColor = MaterialTheme.colorScheme.outlineVariant,
+    uncheckedBorderColor = Color.Transparent,
+)
+
+@Composable
+fun MdaSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    contentDescription: String? = null,
+) {
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        enabled = enabled,
+        modifier = modifier.then(
+            if (contentDescription != null) {
+                Modifier.semantics {
+                    this.contentDescription = contentDescription
+                }
+            } else {
+                Modifier
+            },
+        ),
+        colors = mdaSwitchColors(),
+    )
+}
+
+@Composable
+fun MdaBottomNav(
+    tabs: List<MdaNavTab>,
+    currentRoute: String?,
+    onNavigate: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(65.dp)
+                .padding(horizontal = 8.dp)
+                .selectableGroup(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            tabs.forEach { tab ->
+                val selected = currentRoute == tab.route
+                val color = if (selected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                val isAddTab = tab.label == "Add"
+                Column(
+                    modifier = Modifier
+                        .height(56.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .selectable(
+                            selected = selected,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = ripple(bounded = true),
+                            role = Role.Tab,
+                            onClick = { onNavigate(tab.route) },
+                        )
+                        .padding(horizontal = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .height(24.dp)
+                            .width(if (isAddTab) 32.dp else 28.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(id = tab.iconRes),
+                            contentDescription = null,
+                            tint = color,
+                            modifier = Modifier.requiredSize(28.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = tab.label,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = color,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        Spacer(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding(),
+        )
+    }
+}
+
+enum class StatusBannerType {
+    Error,
+    Info,
+    Loading,
+}
+
+@Composable
+fun MdaStatusBanner(
+    message: String,
+    type: StatusBannerType = StatusBannerType.Error,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    onDismiss: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val borderColor = when (type) {
+        StatusBannerType.Error -> MaterialTheme.colorScheme.error
+        StatusBannerType.Info, StatusBannerType.Loading -> MaterialTheme.colorScheme.outline
+    }
+
+    val resolvedActionLabel = actionLabel?.takeIf {
+        it.isNotBlank() && type != StatusBannerType.Loading && onAction != null
+    }
+    val resolvedOnAction = onAction.takeIf {
+        type != StatusBannerType.Loading && !actionLabel.isNullOrBlank()
+    }
+    val resolvedOnDismiss = onDismiss.takeIf { type != StatusBannerType.Loading }
+    val hasAction = resolvedActionLabel != null && resolvedOnAction != null
+    val hasDismiss = resolvedOnDismiss != null
+
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .figmaDropShadow(style = FigmaShadowStyle.Sm, radius = 16.dp),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, borderColor),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (hasAction && hasDismiss) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = message,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    MdaButton(
+                        text = resolvedActionLabel,
+                        primary = true,
+                        outlined = true,
+                        height = 32.dp,
+                        radius = 6.dp,
+                        onClick = resolvedOnAction,
+                    )
+                }
+            } else {
+                Text(
+                    text = message,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            if (hasAction && !hasDismiss) {
+                MdaButton(
+                    text = resolvedActionLabel,
+                    primary = true,
+                    outlined = true,
+                    height = 32.dp,
+                    radius = 6.dp,
+                    onClick = resolvedOnAction,
+                )
+            } else if (hasDismiss) {
+                SquareIconButton(
+                    iconRes = R.drawable.ic_huge_multiplication_sign,
+                    contentDescription = "Dismiss",
+                    containerColor = MaterialTheme.colorScheme.background,
+                    contentColor = MaterialTheme.colorScheme.primary,
+                    size = 44.dp,
+                    iconSize = 24.dp,
+                    radius = 10.dp,
+                    shadowStyle = FigmaShadowStyle.Sm,
+                    elevation = 1.dp,
+                    onClick = resolvedOnDismiss,
+                )
+            }
+        }
+    }
+}

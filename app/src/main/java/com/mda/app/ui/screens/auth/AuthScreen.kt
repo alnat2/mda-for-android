@@ -1,5 +1,6 @@
 package com.mda.app.ui.screens.auth
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -16,11 +17,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,16 +29,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import com.mda.app.BuildConfig
 import com.mda.app.R
-import com.mda.app.ui.components.MdaPrimaryButton
-import com.mda.app.ui.components.MdaTextField
-import com.mda.app.ui.components.NotificationBanner
+import com.mda.app.ui.components.FigmaShadowStyle
+import com.mda.app.ui.components.LabeledInput
+import com.mda.app.ui.components.MdaButton
+import com.mda.app.ui.components.MdaStatusBanner
+import com.mda.app.ui.components.StatusBannerType
+import com.mda.app.ui.components.figmaDropShadow
 
 @Composable
 fun AuthScreen(
@@ -72,37 +75,44 @@ fun AuthScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 24.dp),
+                .padding(horizontal = 20.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            Spacer(modifier = Modifier.height(12.dp))
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(22.dp),
+            ) {
+                Box(modifier = Modifier.padding(4.dp)) {
+                    Image(
+                        painter = painterResource(R.drawable.ic_mda_logo),
+                        contentDescription = "mda",
+                        modifier = Modifier.size(40.dp),
+                    )
+                }
 
-            Image(
-                painter = painterResource(R.drawable.ic_mda_logo),
-                contentDescription = "mda",
-                modifier = Modifier.size(44.dp),
-            )
-
-            Text(
-                text = headline,
-                style = MaterialTheme.typography.displayLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
+                Text(
+                    text = headline,
+                    style = MaterialTheme.typography.displayLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+            }
 
             if (!error.isNullOrBlank()) {
-                NotificationBanner(
+                MdaStatusBanner(
                     message = error,
-                    isError = true,
+                    type = StatusBannerType.Error,
                     onDismiss = onDismissError,
                 )
             }
 
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .figmaDropShadow(style = FigmaShadowStyle.Xs, radius = 10.dp),
                 shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                shadowElevation = 2.dp,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
             ) {
                 Column(
                     modifier = Modifier
@@ -116,62 +126,41 @@ fun AuthScreen(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
 
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "Username",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
-                        MdaTextField(
-                            value = username,
-                            onValueChange = { username = it },
-                            placeholder = usernamePlaceholder,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-                        )
-                    }
+                    LabeledInput(
+                        label = "Username",
+                        value = username,
+                        onValueChange = { username = it },
+                        placeholder = usernamePlaceholder,
+                        inputModifier = Modifier.testTag("auth_username_input"),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                    )
 
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "Password",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
-                        MdaTextField(
-                            value = password,
-                            onValueChange = { password = it },
-                            placeholder = passwordPlaceholder,
-                            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                            trailingIcon = {
-                                IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                                    Icon(
-                                        painter = painterResource(
-                                            if (passwordVisible) R.drawable.ic_huge_view_off
-                                            else R.drawable.ic_huge_view,
-                                        ),
-                                        contentDescription = if (passwordVisible) "Hide password" else "Show password",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            },
-                        )
-                    }
+                    LabeledInput(
+                        label = "Password",
+                        value = password,
+                        onValueChange = { password = it },
+                        placeholder = passwordPlaceholder,
+                        inputModifier = Modifier.testTag("auth_password_input"),
+                        trailingIconRes = if (passwordVisible) R.drawable.ic_huge_view_off else R.drawable.ic_huge_view,
+                        trailingIconContentDescription = if (passwordVisible) "Hide password" else "Show password",
+                        onTrailingIconClick = { passwordVisible = !passwordVisible },
+                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    )
 
-                    MdaPrimaryButton(
+                    MdaButton(
                         text = if (isSubmitting) "Please wait..." else submitLabel,
-                        onClick = { onSubmit(username, password) },
+                        primary = true,
+                        height = 40.dp,
+                        radius = 8.dp,
                         enabled = !isSubmitting && username.isNotBlank() && password.isNotBlank(),
+                        onClick = { onSubmit(username, password) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
 
-            Text(
-                text = "Server: ${BuildConfig.MDA_BASE_URL}",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 }

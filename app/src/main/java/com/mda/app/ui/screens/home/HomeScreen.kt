@@ -1,8 +1,7 @@
 package com.mda.app.ui.screens.home
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,382 +9,412 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.mda.app.R
-import com.mda.app.data.model.PlaybackQueueItem
-import com.mda.app.ui.components.ChaptersBottomSheet
-import com.mda.app.ui.components.EmptyStateCard
-import com.mda.app.ui.components.MdaPrimaryButton
-import com.mda.app.ui.components.MdaSecondaryButton
-import com.mda.app.ui.components.NotificationBanner
+import com.mda.app.ui.components.ChaptersModal
+import com.mda.app.ui.components.ChaptersModalMode
+import com.mda.app.ui.components.MdaButton
+import com.mda.app.ui.components.MdaStatusBanner
 import com.mda.app.ui.components.PageHeader
-import com.mda.app.ui.components.PlayerCard
-import com.mda.app.ui.components.ShowNotesBottomSheet
-import com.mda.app.ui.components.SpeedBottomSheet
-import com.mda.app.ui.components.TimeJumpBottomSheet
-import com.mda.app.ui.theme.accent
+import com.mda.app.ui.components.PlayerMobileTimeInput
+import com.mda.app.ui.components.PlayerPlaylistItem
+import com.mda.app.ui.components.PlayerView
+import com.mda.app.ui.components.ShowNotesDialog
+import com.mda.app.ui.components.StatusBannerType
 import com.mda.app.ui.util.Formatters
+import kotlin.math.abs
 
 @Composable
 fun HomeScreen(
     viewModel: HomeViewModel,
-    onNavigateToSubscriptions: () -> Unit,
-    onNavigateToAddPodcast: () -> Unit,
+    onAddRssFeed: () -> Unit,
+    onImportOpml: () -> Unit,
 ) {
     val playback by viewModel.playbackState.collectAsState()
     val modal by viewModel.modalState.collectAsState()
 
-    var showSpeedSheet by remember { mutableStateOf(false) }
-    var showTimeJumpSheet by remember { mutableStateOf(false) }
+    var showTimeInputDialog by remember { mutableStateOf(false) }
+    var draggedItemKey by remember { mutableStateOf<String?>(null) }
+    var draftQueue by remember { mutableStateOf(playback.queue) }
+    var dragAccumulatorPx by remember { mutableFloatStateOf(0f) }
+    val reorderStepPx = with(LocalDensity.current) { 80.dp.toPx() }
+    val currentDurationMs by rememberUpdatedState(playback.durationMs)
+
+    LaunchedEffect(playback.queue, draggedItemKey) {
+        if (draggedItemKey == null) {
+            draftQueue = playback.queue
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.refresh()
     }
 
-    val totalDurationSec = remember(playback.queue) {
-        playback.queue.sumOf { (it.duration ?: 0).coerceAtLeast(0) }
+    val visibleQueue = if (draggedItemKey != null) draftQueue else playback.queue
+    val totalDurationSec = remember(visibleQueue) {
+        visibleQueue.sumOf { (it.duration ?: 0).coerceAtLeast(0) }
     }
 
-    LazyColumn(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
-            PageHeader(
-                title = "Now playing",
-                trailing = {
-                    IconButton(onClick = { viewModel.refresh() }) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_huge_refresh_dot),
-                            contentDescription = "Refresh queue",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 24.dp),
+        ) {
+            val activeItem = playback.activeItem
+            val isEmpty = activeItem == null && visibleQueue.isEmpty()
+
+            if (isEmpty) {
+                item {
+                    PageHeader(
+                        title = "Now playing",
+                        modifier = Modifier.padding(bottom = 16.dp),
+                    )
+                }
+
+                val bannerError = modal.error ?: playback.error
+                if (!bannerError.isNullOrBlank()) {
+                    item {
+                        MdaStatusBanner(
+                            message = bannerError,
+                            type = StatusBannerType.Error,
+                            actionLabel = "Retry",
+                            onAction = { viewModel.refresh() },
+                            onDismiss = { viewModel.dismissError() },
+                            modifier = Modifier.padding(bottom = 16.dp),
                         )
                     }
-                },
-            )
-        }
+                }
 
-        val bannerError = modal.error ?: playback.error
-        if (!bannerError.isNullOrBlank()) {
-            item {
-                NotificationBanner(
-                    message = bannerError,
-                    isError = true,
-                    actionLabel = "Retry",
-                    onAction = { viewModel.refresh() },
-                    onDismiss = { viewModel.dismissError() },
-                )
-            }
-        }
+                item {
+                    NoPodcastsEmptyState(
+                        onAddRssFeed = onAddRssFeed,
+                        onImportOpml = onImportOpml,
+                    )
+                }
+            } else {
+                item {
+                    PageHeader(
+                        title = "Now playing",
+                        modifier = Modifier.padding(bottom = 16.dp),
+                    )
+                }
 
-        if (!playback.syncError.isNullOrBlank()) {
-            item {
-                NotificationBanner(
-                    message = playback.syncError.orEmpty(),
-                    isError = true,
-                    actionLabel = "Retry",
-                    onAction = { viewModel.retrySync() },
-                )
-            }
-        }
+                val bannerError = modal.error ?: playback.error
+                if (!bannerError.isNullOrBlank()) {
+                    item {
+                        MdaStatusBanner(
+                            message = bannerError,
+                            type = StatusBannerType.Error,
+                            actionLabel = "Retry",
+                            onAction = { viewModel.refresh() },
+                            onDismiss = { viewModel.dismissError() },
+                            modifier = Modifier.padding(bottom = 16.dp),
+                        )
+                    }
+                }
 
-        if (playback.activeItem == null && playback.queue.isEmpty()) {
-            item {
-                EmptyStateCard(
-                    iconRes = R.drawable.ic_huge_playlist_02,
-                    title = "Queue is empty",
-                    description = "Add podcast episodes or audiobooks to your queue to start listening.",
-                    actions = {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            MdaPrimaryButton(
-                                text = "Add RSS feed",
-                                onClick = onNavigateToAddPodcast,
-                            )
-                            MdaSecondaryButton(
-                                text = "Podcasts",
-                                onClick = onNavigateToSubscriptions,
-                            )
-                        }
-                    },
-                )
-            }
-        } else {
-            item {
-                PlayerCard(
-                    playbackState = playback,
-                    onTogglePlayPause = viewModel::togglePlayPause,
-                    onSeekBy = viewModel::seekBy,
-                    onSeekToMs = viewModel::seekToMs,
-                    onOpenSpeed = { showSpeedSheet = true },
-                    onOpenTimeJump = { showTimeJumpSheet = true },
-                    onOpenNotesOrChapters = {
-                        val active = playback.activeItem
-                        if (active != null && (!active.isAudiobook || active.supportsChapters)) {
-                            viewModel.openActiveNotesOrChapters()
-                        }
-                    }.takeIf {
-                        val active = playback.activeItem
-                        active != null && (!active.isAudiobook || active.supportsChapters)
-                    },
-                )
-            }
+                if (!playback.syncError.isNullOrBlank()) {
+                    item {
+                        MdaStatusBanner(
+                            message = playback.syncError.orEmpty(),
+                            type = StatusBannerType.Error,
+                            actionLabel = "Retry",
+                            onAction = { viewModel.retrySync() },
+                            onDismiss = { viewModel.retrySync() },
+                            modifier = Modifier.padding(bottom = 16.dp),
+                        )
+                    }
+                }
 
-            item {
-                val countLabel = if (playback.queue.size == 1) "1 item" else "${playback.queue.size} items"
-                val durText = Formatters.formatTotalDuration(totalDurationSec)
-                Text(
-                    text = if (totalDurationSec > 0) "$countLabel · $durText" else countLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            }
+                if (activeItem != null) {
+                    val progress = if (playback.durationMs > 0L) {
+                        (playback.positionMs.toFloat() / playback.durationMs.toFloat()).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                    item {
+                        PlayerView(
+                            title = activeItem.title,
+                            podcastTitle = activeItem.displaySubtitle,
+                            elapsedLabel = Formatters.formatTimeMs(playback.positionMs),
+                            durationLabel = Formatters.formatRemainingTimeMs(
+                                durationMs = playback.durationMs,
+                                positionMs = playback.positionMs,
+                            ),
+                            progress = progress,
+                            isPlaying = playback.isPlaying,
+                            speedLabel = Formatters.formatSpeedValue(playback.activeSpeed),
+                            onSpeedChange = viewModel::setSpeed,
+                            onPlayClick = viewModel::togglePlayPause,
+                            onSeekBackward = { viewModel.seekBy(-15) },
+                            onSeekForward = { viewModel.seekBy(30) },
+                            onSeekTo = { fraction ->
+                                if (currentDurationMs > 0L) {
+                                    viewModel.seekToMs((currentDurationMs * fraction).toLong())
+                                }
+                            },
+                            onNotesClick = { viewModel.openActiveNotesOrChapters() },
+                            isAudiobook = activeItem.isAudiobook,
+                            hasChapters = activeItem.supportsChapters,
+                            onShowChaptersClick = if (activeItem.supportsChapters) {
+                                { viewModel.openActiveNotesOrChapters() }
+                            } else {
+                                null
+                            },
+                            onElapsedTimeClick = { showTimeInputDialog = true },
+                            modifier = Modifier.padding(bottom = 16.dp),
+                        )
+                    }
+                }
 
-            itemsIndexed(
-                items = playback.queue,
-                key = { _, item -> item.queueKey },
-            ) { index, item ->
-                val isCurrent = playback.activeItem?.queueKey == item.queueKey
-                QueueItemCard(
-                    item = item,
-                    isCurrent = isCurrent,
-                    isPlaying = isCurrent && playback.isPlaying,
-                    canMoveUp = index > 0,
-                    canMoveDown = index < playback.queue.lastIndex,
-                    onPlay = { viewModel.playItem(item) },
-                    onMoveUp = { viewModel.moveItem(index, -1) },
-                    onMoveDown = { viewModel.moveItem(index, 1) },
-                    onRemove = { viewModel.removeFromQueue(item) },
-                    onShowNotes = {
-                        if (item.isAudiobook) {
-                            viewModel.openAudiobookChapters(item.effectiveBookId)
-                        } else {
-                            viewModel.openEpisodeNotes(item)
-                        }
-                    },
-                )
+                item {
+                    val countLabel = if (visibleQueue.size == 1) "1 episode" else "${visibleQueue.size} episodes"
+                    val durText = Formatters.formatTotalDuration(totalDurationSec)
+                    val summary = if (totalDurationSec > 0) "$countLabel · $durText" else countLabel
+                    Box(
+                        contentAlignment = Alignment.CenterStart,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .padding(horizontal = 12.dp)
+                            .padding(bottom = 4.dp),
+                    ) {
+                        Text(
+                            text = summary,
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.Normal,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                itemsIndexed(
+                    items = visibleQueue,
+                    key = { _, item -> item.queueKey },
+                ) { _, item ->
+                    val isCurrent = playback.activeItem?.queueKey == item.queueKey
+                    val isDragging = draggedItemKey == item.queueKey
+                    val latestReorderStepPx by rememberUpdatedState(reorderStepPx)
+                    val chapterInfo = if (item.isAudiobook && item.effectiveTrackCount > 1 && item.trackNumber != null) {
+                        "Chapter ${item.trackNumber} of ${item.effectiveTrackCount}"
+                    } else {
+                        null
+                    }
+                    val durationText = if (isCurrent && item.isAudiobook && playback.durationMs > 0L) {
+                        Formatters.formatAudiobookProgressDuration(
+                            positionSeconds = (playback.positionMs / 1000L).toInt(),
+                            durationSeconds = (playback.durationMs / 1000L).toInt(),
+                        )
+                    } else {
+                        Formatters.formatDurationShort(item.duration)
+                    }
+
+                    PlayerPlaylistItem(
+                        title = item.title,
+                        chapterInfo = chapterInfo,
+                        duration = durationText,
+                        isCurrent = isCurrent,
+                        isPlaying = isCurrent && playback.isPlaying,
+                        downloaded = item.downloaded,
+                        actionsEnabled = true,
+                        modifier = Modifier
+                            .padding(bottom = 4.dp)
+                            .alpha(if (isDragging) 0.82f else 1f)
+                            .then(
+                                if (visibleQueue.size < 2) {
+                                    Modifier
+                                } else {
+                                    Modifier.pointerInput(item.queueKey) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = {
+                                                draftQueue = playback.queue
+                                                draggedItemKey = item.queueKey
+                                                dragAccumulatorPx = 0f
+                                            },
+                                            onDragCancel = {
+                                                draftQueue = playback.queue
+                                                draggedItemKey = null
+                                                dragAccumulatorPx = 0f
+                                            },
+                                            onDragEnd = {
+                                                val reordered = draftQueue
+                                                draggedItemKey = null
+                                                dragAccumulatorPx = 0f
+                                                if (reordered.map { it.queueKey } != playback.queue.map { it.queueKey }) {
+                                                    viewModel.persistQueueOrder(reordered)
+                                                }
+                                            },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                dragAccumulatorPx += dragAmount.y
+                                                if (abs(dragAccumulatorPx) >= latestReorderStepPx) {
+                                                    val offset = if (dragAccumulatorPx < 0f) -1 else 1
+                                                    val mutable = draftQueue.toMutableList()
+                                                    val fromIdx = mutable.indexOfFirst { it.queueKey == item.queueKey }
+                                                    val toIdx = fromIdx + offset
+                                                    if (fromIdx in mutable.indices && toIdx in mutable.indices) {
+                                                        val moved = mutable.removeAt(fromIdx)
+                                                        mutable.add(toIdx, moved)
+                                                        draftQueue = mutable
+                                                    }
+                                                    dragAccumulatorPx -= latestReorderStepPx * offset
+                                                }
+                                            },
+                                        )
+                                    }
+                                },
+                            ),
+                        onClick = { viewModel.playItem(item) },
+                        onRemoveFromPlaylist = { viewModel.removeFromQueue(item) },
+                        onPlayToggle = {
+                            if (isCurrent) {
+                                viewModel.togglePlayPause()
+                            } else {
+                                viewModel.playItem(item)
+                            }
+                        },
+                    )
+                }
             }
         }
     }
 
-    if (showSpeedSheet) {
-        val active = playback.activeItem
-        SpeedBottomSheet(
-            currentSpeed = playback.activeSpeed,
-            label = if (active?.isAudiobook == true) "Audiobooks" else "Podcasts",
-            onSelectSpeed = viewModel::setSpeed,
-            onDismiss = { showSpeedSheet = false },
-        )
-    }
-
-    if (showTimeJumpSheet) {
-        TimeJumpBottomSheet(
-            currentPositionMs = playback.positionMs,
-            durationMs = playback.durationMs,
-            onJumpToMs = viewModel::seekToMs,
-            onDismiss = { showTimeJumpSheet = false },
+    if (showTimeInputDialog) {
+        PlayerMobileTimeInput(
+            onDismiss = { showTimeInputDialog = false },
+            onDone = { seekMs ->
+                showTimeInputDialog = false
+                viewModel.seekToMs(seekMs)
+            },
         )
     }
 
     modal.showNotesTitle?.let { notesTitle ->
-        ShowNotesBottomSheet(
-            title = notesTitle,
-            subtitle = modal.showNotesSubtitle,
-            notesHtml = modal.showNotesHtml.orEmpty(),
-            onDismiss = viewModel::dismissNotes,
+        val subtitle = modal.showNotesSubtitle
+        val header = if (subtitle.isNotBlank()) "$subtitle - $notesTitle" else notesTitle
+        ShowNotesDialog(
+            podcastTitle = header,
+            notes = modal.showNotesHtml,
+            onClose = viewModel::dismissNotes,
         )
     }
 
     modal.chaptersBook?.let { book ->
-        ChaptersBottomSheet(
+        ChaptersModal(
             audiobook = book,
             coverUrl = if (book.hasCover) viewModel.audiobookCoverUrl(book.id) else null,
-            activeTrackId = playback.activeItem?.takeIf {
+            currentTrackId = playback.activeItem?.takeIf {
                 it.isAudiobook && it.effectiveBookId == book.id
             }?.trackId,
             isPlaying = playback.isPlaying,
-            onPlayTrack = { track -> viewModel.playChapter(book, track) },
-            onToggleTrackInPlaylist = { track -> viewModel.toggleTrackInPlaylist(book, track) },
-            onToggleBookInPlaylist = { viewModel.toggleBookInPlaylist(book) },
+            mode = ChaptersModalMode.Player,
             onDismiss = viewModel::dismissChapters,
+            onSelectChapter = { track -> viewModel.playChapter(book, track) },
         )
     }
 }
 
 @Composable
-private fun QueueItemCard(
-    item: PlaybackQueueItem,
-    isCurrent: Boolean,
-    isPlaying: Boolean,
-    canMoveUp: Boolean,
-    canMoveDown: Boolean,
-    onPlay: () -> Unit,
-    onMoveUp: () -> Unit,
-    onMoveDown: () -> Unit,
-    onRemove: () -> Unit,
-    onShowNotes: () -> Unit,
+internal fun NoPodcastsEmptyState(
+    onAddRssFeed: () -> Unit,
+    onImportOpml: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    var menuExpanded by remember { mutableStateOf(false) }
-    val bgColor = if (isCurrent) MaterialTheme.colorScheme.accent else MaterialTheme.colorScheme.surface
-
-    Surface(
-        modifier = Modifier
+    Column(
+        modifier = modifier
             .fillMaxWidth()
-            .clickable { onPlay() },
-        shape = RoundedCornerShape(12.dp),
-        color = bgColor,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline,
-        ),
+            .padding(vertical = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box {
-                IconButton(
-                    onClick = { menuExpanded = true },
-                    modifier = Modifier.size(32.dp),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_huge_more_vertical),
-                        contentDescription = "Item actions",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                ) {
-                    if (canMoveUp) {
-                        DropdownMenuItem(
-                            text = { Text("Move up") },
-                            onClick = {
-                                menuExpanded = false
-                                onMoveUp()
-                            },
-                        )
-                    }
-                    if (canMoveDown) {
-                        DropdownMenuItem(
-                            text = { Text("Move down") },
-                            onClick = {
-                                menuExpanded = false
-                                onMoveDown()
-                            },
-                        )
-                    }
-                    DropdownMenuItem(
-                        text = { Text(if (item.isAudiobook) "Show chapters" else "Show notes") },
-                        onClick = {
-                            menuExpanded = false
-                            onShowNotes()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Remove from queue") },
-                        onClick = {
-                            menuExpanded = false
-                            onRemove()
-                        },
-                    )
-                }
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = item.title,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                Icon(
+                    painter = painterResource(R.drawable.ic_huge_podcast),
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp),
+                    tint = MaterialTheme.colorScheme.onSurface,
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    val dur = Formatters.formatDurationShort(item.duration)
-                    val meta = listOfNotNull(
-                        dur.takeIf { it.isNotBlank() },
-                        item.displaySubtitle.takeIf { it.isNotBlank() },
-                    ).joinToString(" · ")
-                    if (meta.isNotBlank()) {
-                        Text(
-                            text = meta,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                    }
-                    if (item.downloaded) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_episode_status_downloaded),
-                            contentDescription = "Downloaded on server",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(14.dp),
-                        )
-                    }
-                }
             }
-
-            Surface(
-                onClick = onPlay,
-                shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier.size(38.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        painter = painterResource(
-                            if (isPlaying) R.drawable.ic_huge_pause else R.drawable.ic_huge_play,
-                        ),
-                        contentDescription = if (isPlaying) "Pause" else "Play",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
+            Text(
+                text = "No podcasts yet",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                text = "Add one RSS feed or bring subscriptions from another podcast app with OPML.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            MdaButton(
+                text = "Add RSS feed",
+                modifier = Modifier.weight(1f),
+                height = 32.dp,
+                radius = 6.dp,
+                onClick = onAddRssFeed,
+            )
+            MdaButton(
+                text = "Import OPML",
+                primary = false,
+                outlined = true,
+                containerColor = MaterialTheme.colorScheme.background,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+                height = 32.dp,
+                radius = 6.dp,
+                onClick = onImportOpml,
+            )
         }
     }
 }
