@@ -229,7 +229,7 @@ fun HomeScreen(
                     val isDragging = draggedItemKey == item.queueKey
                     val latestReorderStepPx by rememberUpdatedState(reorderStepPx)
                     val chapterInfo = if (item.isAudiobook && item.effectiveTrackCount > 1 && item.trackNumber != null) {
-                        "Chapter ${item.trackNumber} of ${item.effectiveTrackCount}"
+                        "Chapter ${item.trackNumber} / ${item.effectiveTrackCount}"
                     } else {
                         null
                     }

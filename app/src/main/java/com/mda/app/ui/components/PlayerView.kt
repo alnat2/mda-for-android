@@ -88,7 +88,7 @@ fun PlayerView(
     var draggedProgress by remember { mutableStateOf<Float?>(null) }
     val currentOnSeekTo by rememberUpdatedState(onSeekTo)
     val speedSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+    val speeds = listOf(0.5f, 0.75f, 1.0f, 1.3f, 1.5f, 2.0f)
     val displayedProgress = draggedProgress ?: progress.coerceIn(0f, 1f)
     val progressTrackColor = MaterialTheme.colorScheme.surfaceVariant
     val progressFillColor = MaterialTheme.colorScheme.primary

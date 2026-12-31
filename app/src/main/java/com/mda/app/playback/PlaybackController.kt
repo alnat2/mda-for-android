@@ -38,8 +38,8 @@ data class PlaybackUiState(
     val isBuffering: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
-    val podcastSpeed: Float = 1.0f,
-    val audiobookSpeed: Float = 1.0f,
+    val podcastSpeed: Float = DEFAULT_PODCAST_SPEED,
+    val audiobookSpeed: Float = DEFAULT_AUDIOBOOK_SPEED,
     val isLoadingQueue: Boolean = false,
     val error: String? = null,
     val syncError: String? = null,
@@ -201,8 +201,8 @@ class PlaybackController @Inject constructor(
 
     suspend fun loadSpeedsFromSettings() {
         runCatching { api.getSettings() }.onSuccess { settings ->
-            val podcast = settings.playbackSpeed?.toFloatOrNull()?.coerceIn(0.5f, 2.0f) ?: 1.0f
-            val audiobook = settings.audiobookPlaybackSpeed?.toFloatOrNull()?.coerceIn(0.5f, 2.0f) ?: podcast
+            val podcast = parseMdaSpeedLabel(settings.playbackSpeed) ?: DEFAULT_PODCAST_SPEED
+            val audiobook = parseMdaSpeedLabel(settings.audiobookPlaybackSpeed) ?: DEFAULT_AUDIOBOOK_SPEED
             _uiState.update { it.copy(podcastSpeed = podcast, audiobookSpeed = audiobook) }
             applyActiveSpeed()
         }
@@ -393,7 +393,7 @@ class PlaybackController @Inject constructor(
         }
         withController { mc -> mc.setPlaybackSpeed(clamped) }
         scope.launch {
-            val formatted = if (clamped % 1f == 0f) clamped.toInt().toString() else "%.2f".format(java.util.Locale.US, clamped).trimEnd('0')
+            val formatted = formatMdaSpeedLabel(clamped)
             val req = if (isAudiobook) {
                 SettingsUpdateRequest(audiobookPlaybackSpeed = formatted)
             } else {
@@ -492,4 +492,27 @@ class PlaybackController @Inject constructor(
         }
         _uiState.value = PlaybackUiState()
     }
+}
+
+internal const val DEFAULT_PODCAST_SPEED = 1.3f
+internal const val DEFAULT_AUDIOBOOK_SPEED = 1.0f
+
+internal fun parseMdaSpeedLabel(raw: String?): Float? {
+    if (raw.isNullOrBlank()) return null
+    val cleaned = raw.trim()
+        .replaceFirst(Regex("(?i)^speed\\s*"), "")
+        .replaceFirst(Regex("(?i)x$"), "")
+        .trim()
+    val parsed = cleaned.toFloatOrNull()?.takeIf { it.isFinite() } ?: return null
+    return parsed.coerceIn(0.5f, 2.0f)
+}
+
+internal fun formatMdaSpeedLabel(speed: Float): String {
+    val safe = if (speed.isFinite()) speed.coerceIn(0.5f, 2.0f) else DEFAULT_AUDIOBOOK_SPEED
+    val numeric = if (safe % 1f == 0f) {
+        safe.toInt().toString()
+    } else {
+        "%.2f".format(java.util.Locale.US, safe).trimEnd('0').trimEnd('.')
+    }
+    return "Speed ${numeric}x"
 }

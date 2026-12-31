@@ -77,6 +77,18 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { api.getProxyStatus() }
                 .onSuccess { status -> _uiState.update { it.copy(proxyStatus = status) } }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            proxyStatus = ProxyRuntimeStatus(
+                                proxyEnabled = it.settings.proxyEnabled,
+                                proxyConfigured = it.settings.proxyConfigured,
+                                status = if (it.settings.proxyEnabled) "error" else "off",
+                                error = err.message,
+                            ),
+                        )
+                    }
+                }
         }
     }
 
@@ -99,7 +111,14 @@ class SettingsViewModel @Inject constructor(
 
     private fun patchSettings(payload: SettingsUpdateRequest, successMsg: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isSaving = true, error = null, infoMessage = null) }
+            _uiState.update {
+                it.copy(
+                    isSaving = true,
+                    error = null,
+                    infoMessage = null,
+                    proxyStatus = if (payload.proxyEnabled != null) null else it.proxyStatus,
+                )
+            }
             runCatching { api.updateSettings(payload) }
                 .onSuccess { updated ->
                     _uiState.update {

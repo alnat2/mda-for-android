@@ -137,20 +137,19 @@ fun SettingsScreen(
             },
         )
 
-        val proxy = state.proxyStatus
-        val proxyDescription = buildString {
-            append("Turn on if direct connection update fails.")
-            if (proxy != null && !proxy.externalIp.isNullOrBlank()) {
-                append("\nCurrent IP: ${proxy.externalIp}")
-                if (!proxy.country.isNullOrBlank()) append(" (${proxy.country})")
-            }
-            if (proxy != null && !proxy.error.isNullOrBlank()) {
-                append("\n${proxy.error}")
-            }
-        }
+        val (proxyDescription, isProxyError) = formatProxyDescription(
+            proxyConfigured = state.settings.proxyConfigured,
+            proxyEnabled = state.settings.proxyEnabled,
+            proxyStatus = state.proxyStatus,
+        )
         SettingItem(
             title = "Use SOCKS5 proxy",
             description = proxyDescription,
+            descriptionColor = if (isProxyError) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
             action = {
                 MdaSwitch(
                     checked = state.settings.proxyEnabled,
@@ -214,4 +213,32 @@ fun SettingsScreen(
             modifier = Modifier.fillMaxWidth(),
         )
     }
+}
+
+internal fun formatProxyDescription(
+    proxyConfigured: Boolean,
+    proxyEnabled: Boolean,
+    proxyStatus: com.mda.app.data.model.ProxyRuntimeStatus?,
+): Pair<String, Boolean> {
+    if (!proxyConfigured) {
+        return "Proxy runtime configuration is not available." to false
+    }
+    if (!proxyEnabled || proxyStatus?.status == "off") {
+        return "Turn on if direct connection update fails." to false
+    }
+    if (proxyStatus?.status == "ok") {
+        val details = buildList {
+            proxyStatus.externalIp?.takeIf { it.isNotBlank() }?.let { add("Current IP: $it") }
+            proxyStatus.country?.takeIf { it.isNotBlank() }?.let { add("Geo: $it") }
+        }
+        return if (details.isEmpty()) {
+            "Proxy is on" to false
+        } else {
+            details.joinToString("\n") to false
+        }
+    }
+    if (proxyStatus?.status == "error") {
+        return "Information is unavailable due to an error." to true
+    }
+    return "Checking proxy status..." to false
 }

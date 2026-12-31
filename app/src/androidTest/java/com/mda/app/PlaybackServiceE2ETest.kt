@@ -142,7 +142,7 @@ class PlaybackServiceE2ETest {
                         """.trimIndent(),
                     )
                     path == "/api/settings" && request.method == "PATCH" -> jsonResponse(
-                        """{"settings":{"dailyRefreshTime":"03:00","playbackSpeed":"1.5","audiobookPlaybackSpeed":"1.2","proxyEnabled":false,"proxyConfigured":false,"appBuild":"test"}}""",
+                        """{"settings":{"dailyRefreshTime":"03:00","playbackSpeed":"Speed 1.5x","audiobookPlaybackSpeed":"Speed 1.2x","proxyEnabled":false,"proxyConfigured":false,"appBuild":"test"}}""",
                     )
                     else -> jsonResponse("{}")
                 }
@@ -176,7 +176,7 @@ class PlaybackServiceE2ETest {
         // 4. Verify speed change sends PATCH /api/settings for podcasts
         runBlocking(Dispatchers.Main) { playbackController.setSpeed(1.5f) }
         waitUntil(5_000L, "Expected PATCH /api/settings with playbackSpeed") {
-            recordedBodies.any { (p, b) -> p == "/api/settings" && b.contains(""""playbackSpeed":"1.5"""") }
+            recordedBodies.any { (p, b) -> p == "/api/settings" && b.contains(""""playbackSpeed":"Speed 1.5x"""") }
         }
         assertEquals(1.5f, playbackController.uiState.value.podcastSpeed, 0.01f)
 
@@ -203,7 +203,7 @@ class PlaybackServiceE2ETest {
         // 6. Verify audiobook speed updates separately from podcast speed
         runBlocking(Dispatchers.Main) { playbackController.setSpeed(1.2f) }
         waitUntil(5_000L, "Expected PATCH /api/settings with audiobookPlaybackSpeed") {
-            recordedBodies.any { (p, b) -> p == "/api/settings" && b.contains(""""audiobookPlaybackSpeed":"1.2"""") }
+            recordedBodies.any { (p, b) -> p == "/api/settings" && b.contains(""""audiobookPlaybackSpeed":"Speed 1.2x"""") }
         }
         assertEquals(1.5f, playbackController.uiState.value.podcastSpeed, 0.01f)
         assertEquals(1.2f, playbackController.uiState.value.audiobookSpeed, 0.01f)
